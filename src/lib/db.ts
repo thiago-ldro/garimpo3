@@ -15,18 +15,23 @@ function criar() {
     return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
   }
 
-  const ca = process.env.DATABASE_CA_CERT?.trim();
-  if (!ca) {
-    return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-  }
-
   const connection = new URL(url);
+  const supavisorNaVercel = process.env.VERCEL === "1" &&
+    connection.hostname.endsWith(".pooler.supabase.com") &&
+    ["", "5432", "6543"].includes(connection.port);
+
+  // O Prisma CLI continua usando DATABASE_URL em modo de sessão para o db push.
+  // As funções usam transações para liberar a conexão ao fim de cada operação.
+  if (supavisorNaVercel) connection.port = "6543";
+
+  const ca = process.env.DATABASE_CA_CERT?.trim();
   // O pg prioriza sslmode da URI sobre o objeto ssl configurado abaixo.
-  connection.searchParams.delete("sslmode");
+  if (ca) connection.searchParams.delete("sslmode");
   return new PrismaClient({
     adapter: new PrismaPg({
-      connectionString: connection.toString(),
-      ssl: { ca, rejectUnauthorized: true },
+      connectionString: supavisorNaVercel || ca ? connection.toString() : url,
+      ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {}),
+      ...(supavisorNaVercel ? { max: 3, idleTimeoutMillis: 5_000, connectionTimeoutMillis: 10_000 } : {}),
     }),
   });
 }
