@@ -14,7 +14,21 @@ function criar() {
   if (url.startsWith("file:")) {
     return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
   }
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+
+  const ca = process.env.DATABASE_CA_CERT?.trim();
+  if (!ca) {
+    return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  }
+
+  const connection = new URL(url);
+  // O pg prioriza sslmode da URI sobre o objeto ssl configurado abaixo.
+  connection.searchParams.delete("sslmode");
+  return new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: connection.toString(),
+      ssl: { ca, rejectUnauthorized: true },
+    }),
+  });
 }
 
 const global = globalThis as unknown as { __db?: PrismaClient };
